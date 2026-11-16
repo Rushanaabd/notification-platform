@@ -1,0 +1,31 @@
+@startuml
+autonumber
+title Вариант B — основной сценарий
+participant "Банковский\nсервис" as Src
+participant "Ingest API" as API
+database "PostgreSQL" as DB
+participant "Relay" as R
+participant "Zeebe" as Z
+participant "Worker" as W
+participant "Push-адаптер" as P
+participant "FCM/APNs" as FCM
+participant "Приложение" as App
+
+Src -> API: POST /notifications
+API -> DB: INSERT + dedup_key + outbox (одна транзакция)
+API --> Src: 202 Accepted, notification_id
+R -> DB: прочитать outbox
+R -> Z: StartWorkflowInstance(workflow_id=notification_id)
+Z -> W: Job push (attempt_id=1)
+W -> DB: confirmed=0, взять контакт и политику
+W -> P: send(attempt_id=1, correlation_key=notification_id)
+P -> FCM: send
+FCM --> App: push
+App -> API: ACK
+API -> DB: inbox + confirmed=1
+API -> Z: Signal DeliveryConfirmed
+Z -> W: Job finalize
+W -> DB: проекция=confirmed
+Z -> Z: Workflow completed
+note over W, P: correlation_key — внутренний ключ адаптера; внешние провайдеры идемпотентность не гарантируют
+@enduml

@@ -1,0 +1,45 @@
+@startuml
+!include <C4/C4_Container>
+title Вариант A — C4 Container
+
+Person(client, "Клиент", "Приложение, SMS, email")
+Person(agent, "Поддержка", "Разбор недоставок")
+System_Ext(source, "Сервисы банка", "Переводы, карты, кредиты, акции")
+System_Ext(fcm, "FCM / APNs", "Push-провайдеры")
+System_Ext(sms, "SMS-провайдеры", "Два независимых провайдера")
+System_Ext(mail, "Email-провайдер", "Delivery events")
+
+System_Boundary(np, "Notification Platform") {
+    Container(api, "Ingest API", "Kotlin 1.9 / Spring Boot 3", "Приём, дедупликация, 202 Accepted")
+    Container(relay, "Outbox Relay", "Kotlin", "Публикация ID из outbox в Kafka")
+    Container(engine, "Delivery Engine", "Kotlin", "Автомат, дедлайны, failover; отдельный пул для критичных")
+    Container(campaign, "Campaign Service", "Kotlin", "Отдельные топики/пул, до 1 млн получателей")
+    Container(kafka, "Kafka", "Apache Kafka 3.8", "Задачи и события подтверждений")
+    ContainerDb(pg, "PostgreSQL", "PostgreSQL 17", "Уведомления, попытки, inbox/outbox, ключи")
+    Container(adapter, "Channel Adapters", "Kotlin", "FCM/APNs, SMS, email, correlation key")
+    Container(obs, "Observability", "OpenTelemetry, Prometheus, Grafana", "Метрики, трассировки, алерты")
+}
+
+Rel(source, api, "Событие операции", "HTTPS/mTLS")
+Rel(source, campaign, "Запуск кампании")
+Rel(api, pg, "Атомарная запись и outbox")
+Rel(api, pg, "ACK в inbox")
+Rel(pg, relay, "Новые записи outbox")
+Rel(relay, kafka, "Публикация notification_id")
+Rel(kafka, engine, "Задача доставки")
+Rel(engine, pg, "Состояние и дедлайны")
+Rel(engine, kafka, "ack задачи")
+Rel(engine, adapter, "Отправка")
+Rel(campaign, pg, "Согласия и лимиты")
+Rel(campaign, adapter, "Отправка батча")
+Rel(adapter, fcm, "HTTP v1 / HTTP2")
+Rel(adapter, sms, "HTTPS")
+Rel(adapter, mail, "HTTPS")
+Rel(fcm, client, "Push")
+Rel(sms, client, "SMS")
+Rel(mail, client, "Email")
+Rel(client, api, "ACK приложения", "HTTPS")
+Rel(engine, obs, "Метрики")
+Rel(campaign, obs, "Метрики кампании")
+Rel(agent, pg, "Статус и разбор", "RBAC")
+@enduml

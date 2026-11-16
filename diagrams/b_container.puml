@@ -1,0 +1,46 @@
+@startuml
+!include <C4/C4_Container>
+title Вариант B — C4 Container
+
+Person(client, "Клиент", "Приложение, SMS, email")
+Person(agent, "Поддержка", "Разбор недоставок")
+System_Ext(source, "Сервисы банка", "Переводы, карты, кредиты, акции")
+System_Ext(fcm, "FCM / APNs", "Push-провайдеры")
+System_Ext(sms, "SMS-провайдеры", "Два независимых провайдера")
+System_Ext(mail, "Email-провайдер", "Delivery events")
+
+System_Boundary(np, "Notification Platform") {
+    Container(api, "Ingest API", "Java 21 / Spring Boot 3", "Приём, дедупликация, 202 Accepted")
+    Container(relay, "Outbox Relay", "Java 21", "Публикация outbox в Zeebe")
+    Container(zeebe, "Camunda 8 / Zeebe", "8.6, 3 партиции", "Workflow, таймеры; отдельные task queues")
+    Container(worker, "Delivery Workers", "Java 21", "Activities: send, check, finalize; отдельный пул")
+    Container(campaign, "Campaign Service", "Java 21", "Отдельная task queue, до 1 млн получателей")
+    ContainerDb(pg, "PostgreSQL", "PostgreSQL 17", "Dedup, inbox/outbox, проекция статуса")
+    ContainerDb(search, "OpenSearch", "2.x", "Журнал попыток 90 суток")
+    Container(adapter, "Channel Adapters", "Java 21", "FCM/APNs, SMS, email, correlation key")
+    Container(obs, "Observability", "OTel, Prometheus, Grafana", "Метрики workflow и worker")
+}
+
+Rel(source, api, "Событие операции", "HTTPS/mTLS")
+Rel(source, campaign, "Запуск кампании")
+Rel(api, pg, "Атомарная запись и outbox")
+Rel(pg, relay, "Новые записи outbox")
+Rel(relay, zeebe, "StartWorkflowInstance")
+Rel(zeebe, worker, "Job")
+Rel(worker, pg, "Проверка confirmed и проекция")
+Rel(worker, adapter, "Activity send")
+Rel(campaign, pg, "Согласия и лимиты")
+Rel(campaign, adapter, "Отправка батча")
+Rel(adapter, fcm, "HTTP v1 / HTTP2")
+Rel(adapter, sms, "HTTPS")
+Rel(adapter, mail, "HTTPS")
+Rel(fcm, client, "Push")
+Rel(sms, client, "SMS")
+Rel(mail, client, "Email")
+Rel(client, api, "ACK приложения", "HTTPS")
+Rel(api, zeebe, "Signal DeliveryConfirmed")
+Rel(zeebe, search, "Exporter")
+Rel(worker, obs, "Метрики")
+Rel(campaign, obs, "Метрики кампании")
+Rel(agent, search, "Разбор недоставок", "RBAC")
+@enduml

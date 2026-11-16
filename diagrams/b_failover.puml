@@ -1,0 +1,31 @@
+@startuml
+autonumber
+title Вариант B — failover
+participant "Relay" as R
+participant "Zeebe" as Z
+participant "Worker" as W
+database "PostgreSQL" as DB
+participant "SMS-адаптер" as S
+participant "SMS-провайдер" as SP
+participant "Ingest API" as API
+participant "Приложение" as App
+
+note over R, Z: Relay запустил workflow из outbox до failover, здесь не участвует
+Z -> Z: Timer push 5 с истёк
+Z -> W: Job checkStatus
+W -> DB: confirmed?
+W -> W: attempt(1)=unknown
+W -> Z: Complete job + next step sms
+Z -> W: Job sms (attempt_id=2)
+W -> DB: проверить confirmed ещё раз
+W -> S: send(attempt_id=2, correlation_key=notification_id)
+S -> SP: HTTPS send
+SP --> API: DLR delivered
+API -> DB: inbox + confirmed=1
+API -> Z: Signal DeliveryConfirmed
+Z -> W: Job finalize
+Z -> Z: Workflow completed
+App -> API: поздний ACK
+API -> DB: записать late_ack=true, статус не менять
+note over API, DB: Уведомление остаётся confirmed по SMS; поздний ACK — отдельное событие
+@enduml

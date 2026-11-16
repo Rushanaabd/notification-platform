@@ -1,0 +1,30 @@
+@startuml
+autonumber
+title Вариант A — failover
+participant "Delivery Engine" as E
+database "PostgreSQL" as DB
+participant "Push adapter" as P
+participant "FCM/APNs" as FCM
+participant "SMS-адаптер" as S
+participant "SMS-провайдер" as SP
+participant "Ingest API" as API
+participant "Приложение" as App
+
+E -> P: send push (attempt_id=1, correlation_key=notification_id)
+P -> FCM: send
+FCM --> App: push принят провайдером
+App --x API: ACK отсутствует
+... t0+5 с ...
+E -> DB: проверить delivery_confirmed = 0
+E -> DB: attempt(1)=unknown, создать attempt(2, sms)
+E -> S: send(attempt_id=2, correlation_key=notification_id)
+S -> SP: HTTPS send
+SP --> API: DLR delivered
+API -> DB: inbox + delivery_confirmed=1
+API -> E: событие подтверждения
+E -> DB: notification=confirmed, следующие каналы не создаются
+App -> API: поздний ACK push
+API -> DB: записать late_ack=true, статус не менять
+API -> E: событие late_ack
+note over E: Статус confirmed по SMS; поздний ACK — отдельное событие. Дубль возможен; риск снижают короткий TTL push и дедупликация в приложении
+@enduml

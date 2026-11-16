@@ -1,0 +1,30 @@
+@startuml
+autonumber
+title Вариант A — основной сценарий
+participant "Банковский\nсервис" as Src
+participant "Ingest API" as API
+database "PostgreSQL" as DB
+participant "Outbox Relay" as R
+participant "Kafka" as MQ
+participant "Delivery Engine" as E
+participant "Push adapter" as P
+participant "FCM/APNs" as FCM
+participant "Приложение" as App
+
+Src -> API: POST /notifications (event_id, тип, получатель)
+API -> DB: INSERT notification + dedup_key + outbox (одна транзакция)
+API --> Src: 202 Accepted, notification_id
+DB --> R: новая запись outbox
+R -> MQ: публикация notification_id
+MQ -> E: задача доставки
+E -> DB: политика, контакт, создать attempt(push)
+E -> P: send(attempt_id=1, correlation_key=notification_id)
+P -> FCM: HTTP v1 / APNs HTTP/2
+FCM --> App: push
+App -> API: ACK(notification_id, attempt_id, подпись)
+API -> DB: inbox + delivery_confirmed=1
+API -> E: событие подтверждения
+E -> DB: attempt=confirmed, notification=confirmed
+E -> MQ: ack задачи
+note over E, P: correlation_key — внутренний ключ адаптера; внешние провайдеры идемпотентность не гарантируют
+@enduml
